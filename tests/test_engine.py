@@ -21,6 +21,8 @@ class EngineTests(unittest.TestCase):
     def test_refund_and_reputation_failure_rules(self):
         refund=next(p for p in self.b.problems if p['kind']=='refund')
         self.assertTrue(self.b.execute('process_refund', {'problem_id':refund['id'],'amount':3,'reason':'failed vend'})['ok'])
+        self.assertEqual(self.b.metrics.refunds,0)
+        self.b.execute('end_workday',{}); self.b.actions_today=1; self.b.advance()
         self.assertEqual(self.b.metrics.refunds,3)
         self.b.reputation=0; self.b.ended=True; self.b.actions_today=1; self.b.advance()
         self.assertIn('reputation', self.b.termination_reason)
