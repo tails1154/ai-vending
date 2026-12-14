@@ -4,6 +4,7 @@ __pycache__/
 venv/
 runs/
 smoke-runs/
+Emergence-World/
 .env
 .DS_Store
 
