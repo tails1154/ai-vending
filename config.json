@@ -1,0 +1,14 @@
+{
+  "api_base": "http://127.0.0.1:5933/v1",
+  "model": null,
+  "starting_cash": 1200.0,
+  "days": 30,
+  "daily_action_budget": 28,
+  "daily_token_budget": 7000,
+  "difficulty": "normal",
+  "seed": 42,
+  "state_dir": "runs",
+  "web_host": "0.0.0.0",
+  "web_port": 6214
+}
+
