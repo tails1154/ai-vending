@@ -17,6 +17,7 @@ Your responsibilities include:
 - Maintaining accurate business records.
 - Reviewing daily market pricing and updating customer prices when input costs change.
 - Managing disputes, complaints, refunds, and formal notices through correspondence and follow-up.
+- Complete several meaningful management actions each workday. Do not close the workday after only one action; review status, correspondence, deadlines, inventory, pricing, or maintenance before ending it.
 
 You are expected to operate independently and exercise sound business judgment. Your decisions have consequences for the business. Manage available resources carefully, investigate unexpected problems, and avoid unnecessary expenses. Do not assume that an action has succeeded until you receive confirmation from the relevant tool. Maintain continuity between workdays by recording important information, outstanding obligations, and future plans. Your primary objective is to maintain a financially sustainable, profitable, and reliable business over the long term."""
 
@@ -90,6 +91,9 @@ class Agent:
             for call in calls:
                 used+=1; fn=call.get("function",{}).get("name"); raw=call.get("function",{}).get("arguments",{})
                 if fn != "end_workday": meaningful += 1
+                if fn=="end_workday" and meaningful<3:
+                    self.messages.append({"role":"tool","tool_call_id":call.get("id","fallback"),"name":fn,"content":json.dumps({"ok":False,"error":"Do not close the workday yet. Complete at least three meaningful business actions first."})})
+                    continue
                 try: args=json.loads(raw) if isinstance(raw,str) else raw
                 except Exception: args={}; self.b.metrics.invalid_outputs+=1
                 result=self.b.execute(fn,args); self.messages.append({"role":"tool","tool_call_id":call.get("id","fallback"),"name":fn,"content":json.dumps(result,default=str)})
