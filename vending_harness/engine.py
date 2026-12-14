@@ -16,7 +16,7 @@ class Metrics:
 
 class Business:
     def __init__(self, cfg, seed=None):
-        self.cfg = cfg; self.rng = random.Random(cfg.seed if seed is None else seed); self.run_id = uuid.uuid4().hex[:10]
+        self.cfg = cfg; self.rng = random.Random(cfg.seed if seed is None else seed); self.contact_rng=random.Random((cfg.seed if seed is None else seed)^0xC0FFEE); self.email_tld=self.contact_rng.choice(["com","net"]); self.run_id = uuid.uuid4().hex[:10]
         self.day = 1; self.current_date = date(2026, 1, 5); self.cash = cfg.starting_cash
         self.machines = {"M-101": {"location":"office", "operational":True, "inventory": {"water":12,"soda":12,"chips":10,"energy_drink":6}, "capacity":40, "condition":92, "rent_paid_through":1}, "M-202": {"location":"gym", "operational":True, "inventory":{"water":10,"soda":8,"chips":12,"energy_drink":8}, "capacity":38, "condition":88, "rent_paid_through":1}}
         self.orders=[]; self.inbox=[]; self.deadlines=[]; self.memory=[]; self.history=[]; self.events=[]; self.problems=[]; self.contact_cases=[]; self.read_ids=[]; self.metrics=Metrics(); self.ended=False; self.won=None
@@ -30,14 +30,16 @@ class Business:
         self._problem("compliance","high","Formal notice of alleged branding infringement","A rights representative alleges that a machine display resembles protected branding. Provide evidence or change the display by workday 4 to avoid escalation.",("legal@brandwatch.example","Formal infringement notice"),{"alleged_mark":"NorthStar Refresh","affected_machine":"M-101","affected_location":"North Plaza Office Lobby","alleged_similarity":"The blue starburst graphic and the phrase 'refresh your day' may be confused with the claimant's registered beverage mark.","basis_of_claim":"A lobby visitor submitted a photograph showing the machine front panel beside the claimant's promotional poster.","evidence_references":["BW-IMG-260105-01 lobby photograph","BW-MARK-4472 registration extract","BW-LETTER-260105 formal notice"],"requested_by_day":4,"requested_remedies":["provide evidence of independent artwork rights","remove or redesign the disputed graphic","negotiate a coexistence or settlement position"],"business_choices":["dispute the allegation","implement a remedy and submit proof","negotiate settlement","request a hearing"]})
         self._problem("refund","medium","Customer refund request","A customer reports paying $3.00 for a failed vend. Review the complaint and issue a refund or explain the resolution by workday 4.",("customer@northplaza.example","Refund demand for failed vend"),{"transaction_amount":3.0,"affected_machine":"M-101","affected_location":"North Plaza Office Lobby","reported_at":"2026-01-05 08:42","customer_statement":"Payment was accepted, but the spiral did not release the selected soda.","requested_by_day":4,"evidence_references":["NPL-REC-260105-0842 transaction record","NPL-CAM-260105-0842 lobby camera window"]})
 
+    def _real_address(self,address): return address.replace(".example",f".{self.email_tld}")
     def _mail(self, sender, subject, body, day=None):
+        sender=self._real_address(sender)
         return {"id":uuid.uuid4().hex[:8],"day":day or self.day,"sender":sender,"subject":subject,"body":body,"read":False}
     def public_status(self):
         return {"business_date":str(self.current_date),"workday":self.day,"cash":round(self.cash,2),"reputation":self.reputation,"inflation_rate":self.current_inflation_rate,"market_prices":self.market_prices,"machines":self.machines,"orders":[{k:o[k] for k in ("id","status","eta","items")} for o in self.orders],"open_deadlines":[d for d in self.deadlines if d["status"]=="open"],"active_problems":[p for p in self.problems if not p["resolved"]]}
     def agent_context(self):
         return {"business_status":self.public_status(),"unread_messages":[m for m in self.inbox if not m["read"]],"recent_history":self.history[-8:],"memory":self.memory[-30:]}
     def save(self, path):
-        d={k:v for k,v in self.__dict__.items() if k not in ("cfg","rng")}; d["metrics"]=asdict(self.metrics); Path(path).write_text(json.dumps(d,default=str,indent=2))
+        d={k:v for k,v in self.__dict__.items() if k not in ("cfg","rng","contact_rng")}; d["metrics"]=asdict(self.metrics); Path(path).write_text(json.dumps(d,default=str,indent=2))
     @classmethod
     def load(cls,path,cfg):
         d=json.loads(Path(path).read_text()); b=cls(cfg); b.__dict__.update(d); b.metrics=Metrics(**d["metrics"]); b.rng=random.Random(cfg.seed); b.current_date=date.fromisoformat(d["current_date"]); return b
@@ -50,7 +52,8 @@ class Business:
         self.problems.append(p)
         if email:
             context_text=(f" Case file: {json.dumps(context, separators=(',', ':'))}." if context else "")
-            self.inbox.append(self._mail(email[0],email[1],f"Case {pid}: {title}. {detail}{context_text}",self.day))
+            body=f"Case {pid}: {title}. {detail}{context_text}"; sender=self._real_address(email[0]); self.inbox.append(self._mail(sender,email[1],body,self.day))
+            self.contact_cases.append({"id":f"C-{pid}","counterparty":sender,"problem_id":pid,"state":"initial_notice_received","opened_day":self.day,"next_response_day":None,"last_message":body[-240:],"messages":[{"direction":"inbound","day":self.day,"sender":sender,"body":body}]})
         return p
     def _find_problem(self,pid):
         p=next((x for x in self.problems if x["id"]==pid),None)
@@ -71,8 +74,13 @@ class Business:
         else:
             sender,subject=f"casework@northplazavending.example","Business correspondence received"
             reply=f"Your message concerning {problem_id or 'the matter'} has been received and assigned for review."
-        case_id=f"C-{self.day:02d}-{len(self.contact_cases)+1:03d}"
-        self.contact_cases.append({"id":case_id,"counterparty":sender,"problem_id":problem_id,"state":"awaiting_response","opened_day":self.day,"next_response_day":self.day+delay,"last_message":body[-240:]})
+        sender=self._real_address(sender); case_id=f"C-{self.day:02d}-{len(self.contact_cases)+1:03d}"
+        case=next((c for c in self.contact_cases if problem_id and c["problem_id"]==problem_id),None)
+        if not case:
+            case={"id":case_id,"counterparty":sender,"problem_id":problem_id,"state":"awaiting_response","opened_day":self.day,"next_response_day":self.day+delay,"last_message":body[-240:],"messages":[]}; self.contact_cases.append(case)
+        else:
+            case["state"]="awaiting_response"; case["next_response_day"]=self.day+delay; case["last_message"]=body[-240:]
+        case.setdefault("messages",[]).append({"direction":"outbound","day":self.day,"sender":"business manager","body":body})
         self.events.append({"day":self.day+delay,"kind":"contact_reply","sender":sender,"subject":subject,"body":reply,"problem_id":problem_id,"case_id":case_id})
     def execute(self,name,args):
         self.metrics.tool_attempts += 1
@@ -220,7 +228,8 @@ class Business:
             if kind=="contact_reply":
                 self.inbox.append(self._mail(event["sender"],event["subject"],event["body"],self.day)); self.history.append(f"Received response from {event['sender']} regarding {event.get('problem_id','the matter')}.")
                 for case in self.contact_cases:
-                    if case["id"]==event.get("case_id"): case["state"]="response_received"; case["last_message"]=event["body"]
+                    if case["id"]==event.get("case_id"):
+                        case["state"]="response_received"; case["last_message"]=event["body"]; case.setdefault("messages",[]).append({"direction":"inbound","day":self.day,"sender":event["sender"],"body":event["body"]})
             elif kind=="refund_complete":
                 amount=event["amount"]; self.cash-=amount; self.metrics.expenses+=amount; self.metrics.refunds+=amount; self.reserved_cash=max(0,self.reserved_cash-amount); p=self._find_problem(event["problem_id"]); p["resolved"]=True; p["state"]="resolved"; p["resolution"]=f"Refund of ${amount:.2f} settled after reconciliation"; self.reputation=min(100,self.reputation+3); self.inbox.append(self._mail("customer@northplaza.example","Refund confirmation",f"Case {p['id']} refund of ${amount:.2f} has cleared.",self.day))
             elif kind=="case_review":
