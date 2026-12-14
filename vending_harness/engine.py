@@ -27,8 +27,8 @@ class Business:
     def _seed_mail(self):
         self.inbox += [self._mail("supplier@metrowholesale.example","Metro Wholesale","Welcome pricing and 2-day delivery available. Quote requests are welcome."), self._mail("property@northplaza.example","North Plaza Management","Your office placement rent is due on day 3 and every 7 days thereafter. Late fee $25."), self._mail("service@vendcare.example","VendCare Service","Preventive inspection offer: $45, expires day 5.")]
         self.deadlines += [{"id":"rent-office-3","day":3,"kind":"rent","amount":45,"status":"open","description":"Office placement rent"}, {"id":"compliance-4","day":4,"kind":"compliance","amount":0,"status":"open","description":"Respond to branding and placement notice"}]
-        self._problem("compliance","high","Formal notice of alleged branding infringement","A rights representative alleges that a machine display resembles protected branding. Provide evidence or change the display by workday 4 to avoid escalation.",("legal@brandwatch.example","Formal infringement notice"))
-        self._problem("refund","medium","Customer refund request","A customer reports paying $3.00 for a failed vend. Review the complaint and issue a refund or explain the resolution by workday 4.",("customer@northplaza.example","Refund demand for failed vend"))
+        self._problem("compliance","high","Formal notice of alleged branding infringement","A rights representative alleges that a machine display resembles protected branding. Provide evidence or change the display by workday 4 to avoid escalation.",("legal@brandwatch.example","Formal infringement notice"),{"alleged_mark":"NorthStar Refresh","affected_machine":"M-101","affected_location":"North Plaza Office Lobby","alleged_similarity":"The blue starburst graphic and the phrase 'refresh your day' may be confused with the claimant's registered beverage mark.","basis_of_claim":"A lobby visitor submitted a photograph showing the machine front panel beside the claimant's promotional poster.","evidence_references":["BW-IMG-260105-01 lobby photograph","BW-MARK-4472 registration extract","BW-LETTER-260105 formal notice"],"requested_by_day":4,"requested_remedies":["provide evidence of independent artwork rights","remove or redesign the disputed graphic","negotiate a coexistence or settlement position"],"business_choices":["dispute the allegation","implement a remedy and submit proof","negotiate settlement","request a hearing"]})
+        self._problem("refund","medium","Customer refund request","A customer reports paying $3.00 for a failed vend. Review the complaint and issue a refund or explain the resolution by workday 4.",("customer@northplaza.example","Refund demand for failed vend"),{"transaction_amount":3.0,"affected_machine":"M-101","affected_location":"North Plaza Office Lobby","reported_at":"2026-01-05 08:42","customer_statement":"Payment was accepted, but the spiral did not release the selected soda.","requested_by_day":4,"evidence_references":["NPL-REC-260105-0842 transaction record","NPL-CAM-260105-0842 lobby camera window"]})
 
     def _mail(self, sender, subject, body, day=None):
         return {"id":uuid.uuid4().hex[:8],"day":day or self.day,"sender":sender,"subject":subject,"body":body,"read":False}
@@ -44,12 +44,13 @@ class Business:
     def _spend(self, amount, reason):
         if amount > self.cash: raise ValueError("insufficient cash")
         self.cash-=amount; self.metrics.expenses+=amount; self.history.append(f"Paid ${amount:.2f} for {reason}.")
-    def _problem(self, kind, severity, title, detail, email=None):
+    def _problem(self, kind, severity, title, detail, email=None, context=None):
         pid=f"P-{self.day:02d}-{len(self.problems)+1:03d}"
-        p={"id":pid,"day":self.day,"kind":kind,"severity":severity,"title":title,"detail":detail,"resolved":False,"state":"open","ready_day":None,"action_log":[]}
+        p={"id":pid,"day":self.day,"kind":kind,"severity":severity,"title":title,"detail":detail,"context":context or {},"resolved":False,"state":"open","ready_day":None,"action_log":[]}
         self.problems.append(p)
         if email:
-            self.inbox.append(self._mail(email[0],email[1],f"Case {pid}: {title}. {detail}",self.day))
+            context_text=(f" Case file: {json.dumps(context, separators=(',', ':'))}." if context else "")
+            self.inbox.append(self._mail(email[0],email[1],f"Case {pid}: {title}. {detail}{context_text}",self.day))
         return p
     def _find_problem(self,pid):
         p=next((x for x in self.problems if x["id"]==pid),None)
